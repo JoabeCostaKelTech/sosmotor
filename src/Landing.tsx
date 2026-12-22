@@ -1,5 +1,5 @@
 import { useRef, useState, type RefObject } from 'react'
-import { MENSALIDADE, META_PRO, custoMensal, planoPor, reais } from '../shared/regras.ts'
+import { MENSALIDADE, META_PRO, custoMensal, planoPor, reais, taxa } from '../shared/regras.ts'
 import { ir, sessao } from './api.ts'
 import { EntrarCelular } from './App.tsx'
 import { Historia } from './Historia.tsx'
@@ -43,7 +43,7 @@ export function Inicio() {
           passos={[
             { titulo: 'O mecânico vai até você.', texto: 'Compare até 3 propostas, com valor, tempo de chegada e o que a visita inclui.' },
             { titulo: 'Não deu ali?\nO guincho vem.', texto: 'Primeiro chamamos o parceiro da oficina. Você aprova o valor antes de o carro subir.' },
-            { titulo: 'Seu dinheiro só sai no fim.', texto: 'O pagamento fica retido até a entrega. Fechou o conserto na mesma oficina? A visita vira crédito.' },
+            { titulo: 'Seu dinheiro só sai no fim.', texto: 'A visita e o guincho ficam retidos no app até o fim. Fechou o conserto na mesma oficina? A visita vira crédito e você paga só a diferença, direto a ela.' },
           ]}
           acao={<button className="botao amarelo" onClick={abrir}>Preciso de socorro</button>} />
         <section className="fecho">
@@ -65,6 +65,9 @@ export function Inicio() {
     </div>
   )
 }
+
+// Exemplo do PRD, em centavos.
+const VISITA = 20000, GUINCHO = 30000, CONSERTO = 80000
 
 export function Oficinas() {
   const [horas, setHoras] = useState(40)
@@ -104,9 +107,22 @@ export function Oficinas() {
           <h2>O que muda na sua oficina</h2>
           <div className="tres">
             <p><strong>Chamados perto da oficina</strong>O pedido já chega com o problema, a foto e a distância. Você responde só ao que vale a pena.</p>
-            <p><strong>Pagamento garantido</strong>O motorista paga antes de você sair. O repasse vem no fim do atendimento.</p>
-            <p><strong>Conserto sem taxa</strong>A taxa é só da visita. Se 4 visitas virarem conserto de R$ 800, com 40% de margem, são R$ 1.280 no mês (hipótese).</p>
+            <p><strong>Pagamento garantido</strong>O motorista paga a visita antes de você sair. O repasse vem no fim do atendimento.</p>
+            <p><strong>Conserto sem taxa</strong>O cliente paga o conserto direto a você, e a taxa é só da visita. Se 4 visitas virarem conserto de R$ 800, com 40% de margem, são R$ 1.280 no mês (hipótese).</p>
           </div>
+        </section>
+
+        <section className="faixa">
+          <h2>Para onde vai o dinheiro</h2>
+          <div className="divisao"><table>
+            <thead><tr><th>O que aconteceu</th><th>Motorista paga no app</th><th>Acode</th><th>Oficina</th><th>Guincho</th></tr></thead>
+            <tbody>{([['Resolveu no local', VISITA, 0], ['Precisou de guincho', VISITA, GUINCHO], ['Foi direto de guincho', 0, GUINCHO]] as const).map(([nome, v, g]) => {
+              const tv = taxa('visita', v, 'pro'), tg = taxa('guincho', g, 'pro')
+              return <tr key={nome}><th>{nome}</th><td>{reais(v + g)}</td><td>{reais(tv + tg)}</td><td>{v ? reais(v - tv) : '–'}</td><td>{g ? reais(g - tg) : '–'}</td></tr>
+            })}</tbody>
+          </table></div>
+          <p className="nota"><strong>O conserto fica fora dessa conta.</strong> Se o cliente fechar com você, os {reais(VISITA)} da visita viram crédito: num conserto de {reais(CONSERTO)}, ele paga mais {reais(CONSERTO - VISITA)} direto à oficina, sem taxa.</p>
+          <small>Exemplo com oficina e guincho no Pro (hipótese). No Básico, a taxa da visita é de {reais(taxa('visita', VISITA, 'basico'))} em vez de {reais(taxa('visita', VISITA, 'pro'))}.</small>
         </section>
 
         <section className="faixa planos">

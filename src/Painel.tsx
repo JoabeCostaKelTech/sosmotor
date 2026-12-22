@@ -171,7 +171,7 @@ export function Motorista() {
             <Form botao={`Aceitar e pagar ${reais(p.centavos)}`} enviar={() => agir('pagar', { proposta: p.id, centavos: p.centavos })} />
           </article>
         ))}
-        {c.propostas.length > 0 && <p className="miudo">{c.situacao === 'buscando_mecanico' ? 'A visita é cobrada mesmo sem conserto e vira crédito se você fechar na mesma oficina. ' : ''}O valor fica retido até o fim. Pagamento simulado nesta versão.</p>}
+        {c.propostas.length > 0 && <p className="miudo">{c.situacao === 'buscando_mecanico' ? 'A visita é cobrada mesmo sem conserto e vira crédito se você fechar na mesma oficina: aí você paga só a diferença, direto a ela. ' : ''}O valor fica retido até o fim. Pagamento simulado nesta versão.</p>}
       </>}
       {(buscando || c.situacao === 'mecanico_a_caminho') && <Form classe="contorno" botao={c.situacao === 'buscando_guincho' && c.oficina_id ? 'Recusar guincho e encerrar' : 'Cancelar chamado'} enviar={() => agir('cancelar')} />}
       {c.situacao === 'encerrado' && <Avaliar c={c} agir={agir} />}
@@ -212,6 +212,7 @@ function Avaliar({ c, agir }: { c: any; agir: (r: string, b?: unknown) => Promis
   return (
     <>
       <Pagamentos c={c} />
+      {c.oficina && c.guincho && !c.destino && <p className="nota">Vai fechar o conserto com {c.oficina.nome}? Os {reais(c.pagamentos.find((p: any) => p.tipo === 'visita')?.centavos ?? 0)} da visita viram crédito. A diferença é paga direto à oficina, sem taxa do app.</p>}
       <Form botao="Enviar avaliação" enviar={d => agir('avaliar', { notas: quem.map(([id]) => ({ prestador: id, nota: Number(d[`n${id}`]), motivo: d[`m${id}`] })) })}>
         {quem.map(([id, p, papel]) => (
           <fieldset key={id}>
