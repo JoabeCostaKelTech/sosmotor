@@ -1,7 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express'
 import { randomBytes, randomInt } from 'node:crypto'
 import { nps, taxa, type Plano, type Tipo } from '../shared/regras.ts'
-import { CENTRO, PROD, confereSenha, db, hashSenha, transacao } from './db.ts'
+import { CENTRO, PROD, confereSenha, db, hashSenha, semear, transacao } from './db.ts'
 
 type Usuario = { id: number; papel: string; nome: string; celular: string; email: string; situacao: string; plano: Plano; lat: number; lng: number; raio_km: number; seguro_validade: string; cnh_validade: string }
 type Chamado = Record<string, any> & { id: number; situacao: string }
@@ -78,12 +78,7 @@ if (!PROD) {
     const u = db.prepare("SELECT id FROM usuarios WHERE papel = ? AND situacao = 'aprovado' ORDER BY id").get(String(req.body.papel)) as Usuario
     return abrirSessao((u ?? falha('Perfil não encontrado.', 404)).id)
   })
-  // Apaga só os chamados do motorista fictício; cadastros e outros chamados ficam.
-  rota('post', '/demo/zerar', null, () => {
-    const dele = "(SELECT id FROM chamados WHERE motorista_id = (SELECT id FROM usuarios WHERE papel = 'motorista' AND celular = '11900000001'))"
-    for (const t of ['avaliacoes', 'pagamentos', 'propostas']) db.exec(`DELETE FROM ${t} WHERE chamado_id IN ${dele}`)
-    db.exec(`DELETE FROM chamados WHERE id IN ${dele}`)
-  })
+  rota('post', '/demo/zerar', null, () => semear())
 }
 
 rota('post', '/cadastro', null, req => {
@@ -111,6 +106,13 @@ function reputacao(id: number) {
   const n = nps(notas)
   return { nps: n, nota: n === null ? null : Math.round((notas.reduce((a, b) => a + b, 0) / notas.length) * 10) / 10, respostas: notas.length }
 }
+
+rota('get', '/avaliacoes', ['oficina', 'guincho'], (_req, u) =>
+  db.prepare('SELECT c.id, a.nota, a.motivo, a.criado, c.problema, c.carro FROM avaliacoes a JOIN chamados c ON c.id = a.chamado_id WHERE a.prestador_id = ? ORDER BY a.criado DESC LIMIT 30').all(u.id))
+
+// Só nome e nota: endereço e telefone aparecem depois do aceite.
+rota('get', '/prestadores', ['motorista'], () =>
+  (db.prepare("SELECT id, papel, nome FROM usuarios WHERE papel IN ('oficina','guincho') AND situacao = 'aprovado' ORDER BY papel DESC, nome LIMIT 50").all() as any[]).map(p => ({ ...p, reputacao: reputacao(p.id) })))
 
 function distancia(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const r = Math.PI / 180

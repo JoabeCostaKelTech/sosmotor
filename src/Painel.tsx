@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { reais } from '../shared/regras.ts'
 import { api, useDados } from './api.ts'
 import { Cena, Dividido } from './Historia.tsx'
-import { Campo, Form } from './ui.tsx'
+import { Campo, Form, Guias } from './ui.tsx'
 
 const ETAPA: Record<string, string> = {
   buscando_mecanico: 'Buscando mecânico', mecanico_a_caminho: 'Mecânico a caminho', em_atendimento: 'Mecânico no local',
@@ -10,6 +10,7 @@ const ETAPA: Record<string, string> = {
   encerrado: 'Encerrado', cancelado: 'Cancelado',
 }
 const vivo = (c: any) => !['encerrado', 'cancelado'].includes(c.situacao)
+const dia = (s: number) => new Date(s * 1000).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })
 const centavos = (v: string) => Math.round(parseFloat(v.replace(',', '.')) * 100)
 
 async function reduzirFoto(f: File) {
@@ -95,20 +96,32 @@ function Visor({ c, titulo }: { c?: any; titulo: string }) {
 export function Motorista() {
   const { dados, erro, atualizar } = useDados('/chamados')
   const [aba, setAba] = useState(false)
+  const [guia, setGuia] = useState(0)
   if (!dados) return <main className="estreito"><p role="status">{erro || 'Carregando…'}</p></main>
   const [c, ...antigos] = dados.meus
   const mostra = c && (vivo(c) || (c.situacao === 'encerrado' && !c.avaliado)) && !aba
+  const guias = <Guias nomes={['Socorro', 'Histórico', 'Quem atende']} atual={guia} trocar={setGuia} novos={mostra ? 1 : 0} />
+  const outras = <>
+    {guia === 1 && <div className="guia"><h2>Seus chamados</h2>{!dados.meus.length && <p className="espera">Seus pedidos de socorro ficam guardados aqui.</p>}{dados.meus.map((x: any) => <Resumo key={x.id} c={x} />)}</div>}
+    {guia === 2 && <QuemAtende />}
+  </>
   if (!mostra) return (
     <Dividido visor={<Visor titulo="O carro parou?" />}>
-      <h2>Preciso de socorro</h2>
-      <NovoChamado aoEnviar={async f => { await f(); setAba(false); await atualizar() }} />
-      {dados.meus.length > 0 && <><h2>Chamados anteriores</h2>{dados.meus.map((x: any) => <Resumo key={x.id} c={x} />)}</>}
+      {guias}
+      {/* A primeira aba só se esconde: o que foi digitado no pedido não se perde. */}
+      <div className="guia" hidden={guia !== 0}>
+        <h2>Preciso de socorro</h2>
+        <NovoChamado aoEnviar={async f => { await f(); setAba(false); await atualizar() }} />
+      </div>
+      {outras}
     </Dividido>
   )
   const agir = (rota: string, body: unknown = {}) => api(`/chamados/${c.id}/${rota}`, body).then(atualizar)
   const buscando = c.situacao.startsWith('buscando')
   return (
     <Dividido visor={<Visor c={c} titulo={c.situacao === 'encerrado' ? (c.guincho_id ? 'Carro entregue.' : 'Resolvido.') : `${ETAPA[c.situacao]}.`} />}>
+      {guias}
+      <div className="guia" hidden={guia !== 0}>
       {erro && <p className="erro" role="alert">{erro}</p>}
       {c.laudo && <p className="nota">Mecânico: {c.laudo}</p>}
       {c.codigo && (
@@ -133,7 +146,33 @@ export function Motorista() {
       {(buscando || c.situacao === 'mecanico_a_caminho') && <Form classe="contorno" botao={c.situacao === 'buscando_guincho' && c.oficina_id ? 'Recusar guincho e encerrar' : 'Cancelar chamado'} enviar={() => agir('cancelar')} />}
       {c.situacao === 'encerrado' && <Avaliar c={c} agir={agir} />}
       {antigos.length > 0 && <button className="texto" onClick={() => setAba(!vivo(c))} hidden={vivo(c)}>Abrir outro chamado</button>}
+      </div>
+      {outras}
     </Dividido>
+  )
+}
+
+function QuemAtende() {
+  const { dados = [], erro } = useDados<any[]>('/prestadores')
+  return (
+    <div className="guia">
+      <h2>Quem atende pelo app</h2>
+      {erro && <p className="erro" role="alert">{erro}</p>}
+      <ul className="lista">{dados.map(p => <li key={p.id}><div><strong>{p.nome}</strong><small>{p.papel === 'oficina' ? 'Mecânico' : 'Guincho'}</small></div>{p.reputacao.nps === null ? <span>Novo no app</span> : <div className="nota-lista"><strong>{p.reputacao.nota.toLocaleString('pt-BR', { minimumFractionDigits: 1 })}</strong><small>{p.reputacao.respostas} avaliações</small></div>}</li>)}</ul>
+    </div>
+  )
+}
+
+function Avaliacoes({ reputacao: r }: { reputacao: any }) {
+  const { dados, erro } = useDados<any[]>('/avaliacoes')
+  return (
+    <div className="guia">
+      <h2>O que os motoristas acharam</h2>
+      {erro && <p className="erro" role="alert">{erro}</p>}
+      {r.nps !== null && <p className="espera">Nota média {r.nota.toLocaleString('pt-BR', { minimumFractionDigits: 1 })} e NPS {r.nps} nos últimos 90 dias.</p>}
+      {dados?.length === 0 && <p className="espera">As notas aparecem aqui depois do primeiro atendimento.</p>}
+      <ul className="lista">{dados?.map(a => <li key={a.id}><div><strong>{a.problema}</strong><small>{a.carro}, {dia(a.criado)}{a.motivo ? `. Motivo: ${a.motivo}` : ''}</small></div><b className="selo" data-baixa={a.nota <= 6 || undefined} aria-label={`Nota ${a.nota}`}>{a.nota}</b></li>)}</ul>
+    </div>
   )
 }
 
@@ -164,7 +203,7 @@ function Avaliar({ c, agir }: { c: any; agir: (r: string, b?: unknown) => Promis
 const Pagamentos = ({ c, liquido }: { c: any; liquido?: boolean }) => (
   <ul className="pagamentos">{c.pagamentos.map((p: any) => <li key={p.tipo}><span>{p.tipo === 'visita' ? 'Visita do mecânico' : 'Guincho'}</span><strong>{reais(p.centavos - (liquido ? p.taxa : 0))}</strong><small>{liquido ? `já sem a taxa de ${reais(p.taxa)}, ` : ''}{p.situacao}</small></li>)}</ul>
 )
-const Resumo = ({ c, liquido }: { c: any; liquido?: boolean }) => <article className="resumo"><h3>{c.problema}</h3><p>{c.carro}, {ETAPA[c.situacao].toLowerCase()}{c.disputa ? ', com contestação' : ''}</p><Pagamentos c={c} liquido={liquido} /></article>
+const Resumo = ({ c, liquido }: { c: any; liquido?: boolean }) => <article className="resumo"><h3>{c.problema}</h3><p>{dia(c.criado)}. {c.carro}, {ETAPA[c.situacao].toLowerCase()}{c.disputa ? ', com contestação' : ''}</p><Pagamentos c={c} liquido={liquido} /></article>
 
 // ---- oficina e guincho ----
 // Em tela estreita (e na demo, com três telas) o valor basta; a cena fica para o computador.
@@ -184,6 +223,7 @@ function VisorPrestador({ c, oficina }: { c?: any; oficina: boolean }) {
 export function Prestador({ eu }: { eu: any }) {
   const { dados, erro, atualizar } = useDados('/chamados')
   const oficina = eu.papel === 'oficina'
+  const [guia, setGuia] = useState(0)
   if (eu.situacao === 'pendente') return <Dividido visor={<><Cena qual={oficina ? 'oficina' : 'estrada'} estado={() => ({ p: 0 })} /><h1>Quase lá.</h1></>}><h2>Cadastro em análise</h2><p>A equipe está conferindo seus dados. Os chamados aparecem aqui assim que o acesso for liberado.</p></Dividido>
   if (eu.situacao === 'suspenso') return <main className="estreito"><h1>Acesso suspenso</h1><p>Você não recebe novos chamados até a equipe concluir a análise.</p></main>
   if (!dados) return <main className="estreito"><p role="status">{erro || 'Carregando…'}</p></main>
@@ -191,7 +231,9 @@ export function Prestador({ eu }: { eu: any }) {
   const outros = dados.meus.filter((c: any) => !ativos.includes(c))
   const recebido = dados.meus.flatMap((c: any) => c.pagamentos).filter((p: any) => p.situacao !== 'reembolsado').reduce((s: number, p: any) => s + p.centavos - p.taxa, 0)
   return (
-    <Dividido classe="ganho" visor={<><VisorPrestador c={ativos[0]} oficina={oficina} /><p className="saldo"><span>Seus atendimentos somam</span><strong key={recebido}>{reais(recebido)}</strong><span>{eu.reputacao.nps === null ? `Novo na plataforma, ${eu.reputacao.respostas} de 10 avaliações` : `NPS ${eu.reputacao.nps}`}</span></p></>}>
+    <Dividido classe="ganho" visor={<><VisorPrestador c={ativos[0]} oficina={oficina} /><p className="saldo"><span>Seus atendimentos somam</span><strong key={recebido}>{reais(recebido)}</strong><span>{eu.reputacao.nps === null ? `Novo na plataforma, ${eu.reputacao.respostas} de 10 avaliações` : `Nota ${eu.reputacao.nota.toLocaleString('pt-BR', { minimumFractionDigits: 1 })} em ${eu.reputacao.respostas} avaliações`}</span></p></>}>
+      <Guias nomes={['Chamados', 'Histórico', 'Notas', oficina ? 'Guinchos' : 'Oficinas']} atual={guia} trocar={setGuia} novos={ativos.length + dados.abertos.length} />
+      <div className="guia" hidden={guia !== 0}>
       {erro && <p className="erro" role="alert">{erro}</p>}
       {ativos.map((c: any) => <Atender key={c.id} c={c} oficina={oficina} atualizar={atualizar} />)}
       <h2>Chamados perto de você</h2>
@@ -212,8 +254,10 @@ export function Prestador({ eu }: { eu: any }) {
           </Form>
         </article>
       ))}
-      <Vinculos oficina={oficina} />
-      {outros.length > 0 && <><h2>Histórico</h2>{outros.map((c: any) => <Resumo key={c.id} c={c} liquido />)}</>}
+      </div>
+      {guia === 1 && <div className="guia"><h2>Seus atendimentos</h2>{!outros.length && <p className="espera">Os atendimentos encerrados ficam guardados aqui, com o valor de cada um.</p>}{outros.map((c: any) => <Resumo key={c.id} c={c} liquido />)}</div>}
+      {guia === 2 && <Avaliacoes reputacao={eu.reputacao} />}
+      {guia === 3 && <Vinculos oficina={oficina} />}
     </Dividido>
   )
 }
@@ -252,7 +296,7 @@ function Resultado({ agir }: { agir: (r: string, b: unknown) => Promise<unknown>
 function Vinculos({ oficina }: { oficina: boolean }) {
   const { dados = [], atualizar } = useDados<any[]>('/vinculos')
   return (
-    <section>
+    <section className="guia">
       <h2>{oficina ? 'Seus guinchos' : 'Oficinas vinculadas'}</h2>
       {!dados.length && <p>{oficina ? 'Convide um guincho para receber seus chamados primeiro.' : 'Quando uma oficina convidar você, o convite aparece aqui.'}</p>}
       <ul className="lista">{dados.map(v => <li key={v.id}><strong>{v.nome}</strong>{v.aceito ? <span>Vinculado</span> : oficina ? <span>Convite enviado</span> : <button className="botao contorno" onClick={() => api(`/vinculos/${v.id}/aceitar`, {}).then(atualizar)}>Aceitar convite</button>}</li>)}</ul>
