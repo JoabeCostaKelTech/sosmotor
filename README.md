@@ -19,7 +19,7 @@ npm run dev
 | http://localhost:3000/demo | Motorista, mecânico e guincho lado a lado |
 | http://localhost:3000/demo/admin | Equipe interna |
 
-`npm test` percorre o fluxo pela API. O botão Recomeçar, na demo, apaga os chamados do motorista fictício.
+`npm test` percorre o fluxo pela API. O botão Recomeçar, na demo, recria o histórico fictício (o mesmo acontece ao iniciar o servidor).
 
 ## Simulado nesta versão
 

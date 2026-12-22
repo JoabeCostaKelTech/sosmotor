@@ -29,7 +29,8 @@ function Painel() {
     <>
       <Menu>
         <span className="quem">{eu.nome}</span>
-        <button className="conta-menu" onClick={() => { guardarSessao(''); ir('/') }}>Sair</button>
+        {/* Na demo, sair deixaria um dos celulares sem uso. */}
+        {!window.name.startsWith('demo-') && <button className="conta-menu" onClick={() => { guardarSessao(''); ir('/') }}>Sair</button>}
       </Menu>
       {eu.papel === 'motorista' ? <Motorista /> : eu.papel === 'admin' ? <main className="largo"><Admin /></main> : <Prestador eu={eu} />}
     </>
@@ -144,6 +145,10 @@ function Demo() {
     return () => clearInterval(t)
   }, [])
   const [quem, fala] = vez(chamado)
+  // O destaque segue a vez; clicar em outro celular o traz para a frente até a próxima etapa.
+  const [escolhido, setEscolhido] = useState('')
+  useEffect(() => setEscolhido(''), [fala])
+  const frente = escolhido || quem
   return (
     <div className="demo">
       <header className="topo">
@@ -156,7 +161,7 @@ function Demo() {
       </header>
       <main className="telas">
         {[['motorista', 'Motorista'], ['oficina', 'Mecânico'], ['guincho', 'Guincho']].map(([p, t]) => (
-          <section key={p} data-vez={quem === p || undefined}><h2>{t}</h2><iframe name={`demo-${p}`} src={`/demo/${p}`} title={`Tela: ${t}`} /></section>
+          <section key={p} data-vez={frente === p || undefined}><h2><button aria-pressed={frente === p} onClick={() => setEscolhido(p)}>{t}</button></h2><iframe onLoad={e => e.currentTarget.contentWindow?.addEventListener('pointerdown', () => setEscolhido(p))} name={`demo-${p}`} src={`/demo/${p}`} title={`Tela: ${t}`} /></section>
         ))}
       </main>
       <small>Dados fictícios. SMS e pagamento simulados.</small>

@@ -94,5 +94,19 @@ const { codigoDemo } = await ok('', '/codigo', { celular: '11912345678' })
 for (let i = 0; i < 5; i++) await nega(401, '', '/entrar/motorista', { celular: '11912345678', codigo: 'x' })
 await nega(401, '', '/entrar/motorista', { celular: '11912345678', codigo: codigoDemo })
 
+// Dados da demo: recomeçar duas vezes dá o mesmo resultado, e cada papel só vê o que é seu
+await ok('', '/demo/zerar', {})
+const antes = (await ok(adm, '/admin')).numeros
+await ok('', '/demo/zerar', {})
+assert.deepEqual((await ok(adm, '/admin')).numeros, antes)
+for (const t of [o, g]) {
+  assert.ok((await ok(t, '/eu')).reputacao.nps > 0)
+  assert.ok((await ok(t, '/avaliacoes')).length >= 10)
+}
+assert.ok((await ok(m, '/chamados')).meus.every((x: any) => x.avaliado))
+assert.ok((await ok(m, '/prestadores')).every((p: any) => !p.celular && !p.email && !p.endereco))
+await nega(403, m, '/avaliacoes')
+await nega(403, o, '/prestadores')
+
 console.log('Tudo certo: cobrança, fluxo completo, acesso e disputa.')
 srv.close()

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react'
 import { ir, sessao } from './api.ts'
 
 export const Link = ({ para, className, atual, children }: { para: string; className?: string; atual?: boolean; children: ReactNode }) => (
@@ -63,6 +63,17 @@ export function Form({ enviar, botao, children, classe = 'amarelo' }: { enviar: 
     </form>
   )
 }
+
+/** Abas do painel: barra embaixo no celular, no alto do conteúdo no computador. */
+export const Guias = ({ nomes, atual, trocar, novos = 0 }: { nomes: string[]; atual: number; trocar: (i: number) => void; novos?: number }) => (
+  <nav className="guias" aria-label="Seções do painel" style={{ '--n': nomes.length, '--i': atual } as CSSProperties}>
+    {nomes.map((n, i) => (
+      <button key={n} aria-current={i === atual ? 'page' : undefined} onClick={() => { trocar(i); scrollTo(0, 0) }}>
+        {n}{i === 0 && novos > 0 && <b aria-label={`${novos} em aberto`}>{novos}</b>}
+      </button>
+    ))}
+  </nav>
+)
 
 const TRACOS = {
   mecanico: 'M31 7a10 10 0 0 0-12.600 12.600L6 32a4.200 4.200 0 0 0 6 6l12.400-12.400A10 10 0 0 0 37 13l-6 6-6-6z',
