@@ -1,0 +1,302 @@
+import { useState } from 'react'
+import { reais } from '../shared/regras.ts'
+import { api, useDados } from './api.ts'
+import { Cena, Dividido } from './Historia.tsx'
+import { Campo, Form } from './ui.tsx'
+
+const ETAPA: Record<string, string> = {
+  buscando_mecanico: 'Buscando mecânico', mecanico_a_caminho: 'Mecânico a caminho', em_atendimento: 'Mecânico no local',
+  buscando_guincho: 'Buscando guincho', guincho_a_caminho: 'Guincho a caminho', em_transporte: 'Carro no guincho',
+  encerrado: 'Encerrado', cancelado: 'Cancelado',
+}
+const vivo = (c: any) => !['encerrado', 'cancelado'].includes(c.situacao)
+const centavos = (v: string) => Math.round(parseFloat(v.replace(',', '.')) * 100)
+
+async function reduzirFoto(f: File) {
+  const img = await createImageBitmap(f).catch(() => { throw new Error('Não foi possível ler a foto. Tente outra.') })
+  const k = Math.min(1, 900 / Math.max(img.width, img.height))
+  const c = Object.assign(document.createElement('canvas'), { width: img.width * k, height: img.height * k })
+  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.7)
+}
+
+// Na demo, o pedido já vem preenchido para não gastar tempo de palco.
+const EXEMPLO = window.name.startsWith('demo-')
+
+// ---- motorista ----
+export function NovoChamado({ aoEnviar }: { aoEnviar: (enviar: () => Promise<unknown>) => Promise<unknown> }) {
+  const [direto, setDireto] = useState(false)
+  const [vitima, setVitima] = useState(false)
+  const [gps, setGps] = useState<{ lat: number; lng: number }>()
+  const [aviso, setAviso] = useState('')
+  if (vitima) return (
+    <div className="alerta" role="alert">
+      <h3>Ligue agora para o 192</h3>
+      <p>O SAMU atende 24 horas. Cuide primeiro das pessoas; o carro fica para depois.</p>
+      <a className="botao amarelo" href="tel:192">Ligar para o 192</a>
+      <button className="texto" onClick={() => setVitima(false)}>Ninguém se feriu, voltar ao pedido</button>
+    </div>
+  )
+  return (
+    <Form botao="Pedir socorro" enviar={async d => {
+      const arquivo = (document.getElementById('foto') as HTMLInputElement).files?.[0]
+      const foto = arquivo ? await reduzirFoto(arquivo) : null
+      await aoEnviar(() => api('/chamados', { ...d, ...gps, foto, direto, liga: d.liga === 'sim' }))
+    }}>
+      <Campo rotulo="Onde você está" name="endereco" defaultValue={EXEMPLO ? 'Av. Exemplo, 500, em frente ao posto' : undefined} placeholder="Rua, número e ponto de referência" maxLength={200} />
+      <button type="button" className="texto" onClick={() => {
+        setAviso('Buscando sua localização…')
+        if (!navigator.geolocation) return setAviso('Este navegador não informa a localização. Escreva o endereço.')
+        navigator.geolocation.getCurrentPosition(
+          p => { setGps({ lat: p.coords.latitude, lng: p.coords.longitude }); setAviso('Localização anexada ao pedido.') },
+          () => setAviso('Localização não liberada. O endereço escrito já basta.'), { timeout: 8000 })
+      }}>Anexar minha localização</button>
+      {aviso && <small role="status">{aviso}</small>}
+      <Campo rotulo="O que aconteceu" name="problema" defaultValue={EXEMPLO ? 'Apagou andando e não liga mais' : undefined} placeholder="Ex.: apagou andando e não liga mais" maxLength={500} />
+      <Campo rotulo="Carro" name="carro" defaultValue={EXEMPLO ? 'Gol 2015 vermelho' : undefined} placeholder="Modelo, ano e placa" maxLength={80} />
+      <fieldset className="lado">
+        <legend>O carro liga?</legend>
+        <label className="opcao"><input type="radio" name="liga" value="sim" required /> Liga</label>
+        <label className="opcao"><input type="radio" name="liga" value="nao" defaultChecked={EXEMPLO} /> Não liga</label>
+      </fieldset>
+      <label className="campo"><span>Foto (opcional)</span><input id="foto" type="file" accept="image/*" /></label>
+      <label className="opcao"><input type="checkbox" checked={direto} onChange={e => setDireto(e.target.checked)} /> Quero ir direto de guincho</label>
+      {direto && <Campo rotulo="Levar para onde" name="destino" maxLength={200} />}
+      <button type="button" className="texto perigo" onClick={() => setVitima(true)}>Houve acidente com vítima</button>
+    </Form>
+  )
+}
+
+function Trilho({ c }: { c: any }) {
+  const passos = [...(c.oficina_id || c.situacao === 'buscando_mecanico' ? ['buscando_mecanico', 'mecanico_a_caminho', 'em_atendimento'] : []),
+    ...(c.guincho_id || c.situacao === 'buscando_guincho' ? ['buscando_guincho', 'guincho_a_caminho', 'em_transporte'] : []), 'encerrado']
+  const i = passos.indexOf(c.situacao)
+  return <ol className="trilho">{passos.map((p, n) => <li key={p} className={n < i ? 'feito' : n === i ? 'agora' : ''} aria-current={n === i ? 'step' : undefined}>{ETAPA[p]}</li>)}</ol>
+}
+
+const Pessoa = ({ p, papel }: { p: any; papel: string }) => p ? <p className="pessoa"><span>{papel}</span><strong>{p.nome}</strong>{p.placa && <span>Placa {p.placa}</span>}<a href={`tel:${p.celular}`}>Ligar</a></p> : null
+
+// Onde a cena 3D para em cada etapa do chamado.
+const PONTO: Record<string, number> = { buscando_mecanico: 0, mecanico_a_caminho: 0.27, em_atendimento: 0.38, buscando_guincho: 0.4, guincho_a_caminho: 0.6, em_transporte: 0.86 }
+
+function Visor({ c, titulo }: { c?: any; titulo: string }) {
+  const naOficina = c?.situacao === 'encerrado' && c.guincho_id && !c.destino
+  const p = !c ? 0 : c.situacao === 'encerrado' ? (c.guincho_id ? 0.86 : 0.38) : PONTO[c.situacao] ?? 0
+  return (
+    <>
+      {naOficina ? <Cena key="o" qual="oficina" estado={() => ({ p: 1 })} inicio={0.2} suavidade={0.02} />
+        : <Cena key="e" qual="estrada" estado={() => ({ p: c && !c.oficina_id && c.situacao === 'buscando_guincho' ? 0 : p, semMecanico: !c?.oficina_id, resolvido: c?.situacao === 'encerrado' })} suavidade={0.022} />}
+      <h1 key={titulo}>{titulo}</h1>
+      {c && <Trilho c={c} />}
+    </>
+  )
+}
+
+export function Motorista() {
+  const { dados, erro, atualizar } = useDados('/chamados')
+  const [aba, setAba] = useState(false)
+  if (!dados) return <main className="estreito"><p role="status">{erro || 'Carregando…'}</p></main>
+  const [c, ...antigos] = dados.meus
+  const mostra = c && (vivo(c) || (c.situacao === 'encerrado' && !c.avaliado)) && !aba
+  if (!mostra) return (
+    <Dividido visor={<Visor titulo="O carro parou?" />}>
+      <h2>Preciso de socorro</h2>
+      <NovoChamado aoEnviar={async f => { await f(); setAba(false); await atualizar() }} />
+      {dados.meus.length > 0 && <><h2>Chamados anteriores</h2>{dados.meus.map((x: any) => <Resumo key={x.id} c={x} />)}</>}
+    </Dividido>
+  )
+  const agir = (rota: string, body: unknown = {}) => api(`/chamados/${c.id}/${rota}`, body).then(atualizar)
+  const buscando = c.situacao.startsWith('buscando')
+  return (
+    <Dividido visor={<Visor c={c} titulo={c.situacao === 'encerrado' ? (c.guincho_id ? 'Carro entregue.' : 'Resolvido.') : `${ETAPA[c.situacao]}.`} />}>
+      {erro && <p className="erro" role="alert">{erro}</p>}
+      {c.laudo && <p className="nota">Mecânico: {c.laudo}</p>}
+      {c.codigo && (
+        <div className="codigo">
+          <p>{c.situacao === 'em_transporte' ? 'Informe este código quando o carro for entregue' : 'Informe este código quando o prestador chegar'}</p>
+          <strong>{c.codigo}</strong>
+        </div>
+      )}
+      <Pessoa p={c.oficina} papel="Mecânico" /><Pessoa p={c.guincho} papel="Guincho" />
+      {buscando && <>
+        {!c.propostas.length && <p role="status" className="espera">Avisamos quem atende perto de você. As propostas chegam aqui em até 5 minutos; depois disso, a busca vai mais longe.</p>}
+        {c.propostas.map((p: any) => (
+          <article className="proposta" key={p.id}>
+            <div><h3>{p.nome}</h3><span>{p.nps === null ? 'Novo na plataforma' : `Nota ${p.nota}`}</span></div>
+            <p className="numeros"><strong>{reais(p.centavos)}</strong><span>chega em {p.minutos} min</span></p>
+            <p>{p.inclui}</p>
+            <Form botao={`Aceitar e pagar ${reais(p.centavos)}`} enviar={() => agir('pagar', { proposta: p.id, centavos: p.centavos })} />
+          </article>
+        ))}
+        {c.propostas.length > 0 && <p className="miudo">{c.situacao === 'buscando_mecanico' ? 'A visita é cobrada mesmo sem conserto e vira crédito se você fechar na mesma oficina. ' : ''}O valor fica retido até o fim. Pagamento simulado nesta versão.</p>}
+      </>}
+      {(buscando || c.situacao === 'mecanico_a_caminho') && <Form classe="contorno" botao={c.situacao === 'buscando_guincho' && c.oficina_id ? 'Recusar guincho e encerrar' : 'Cancelar chamado'} enviar={() => agir('cancelar')} />}
+      {c.situacao === 'encerrado' && <Avaliar c={c} agir={agir} />}
+      {antigos.length > 0 && <button className="texto" onClick={() => setAba(!vivo(c))} hidden={vivo(c)}>Abrir outro chamado</button>}
+    </Dividido>
+  )
+}
+
+function Avaliar({ c, agir }: { c: any; agir: (r: string, b?: unknown) => Promise<unknown> }) {
+  const quem = [[c.oficina_id, c.oficina, 'mecânico'], [c.guincho_id, c.guincho, 'guincho']].filter(q => q[0])
+  const [notas, setNotas] = useState<Record<number, number>>({})
+  return (
+    <>
+      <Pagamentos c={c} />
+      <Form botao="Enviar avaliação" enviar={d => agir('avaliar', { notas: quem.map(([id]) => ({ prestador: id, nota: Number(d[`n${id}`]), motivo: d[`m${id}`] })) })}>
+        {quem.map(([id, p, papel]) => (
+          <fieldset key={id}>
+            <legend>De 0 a 10, quanto você recomendaria este {papel} ({p.nome}) a um amigo?</legend>
+            <div className="escala">{Array.from({ length: 11 }, (_, n) => <label key={n}><input type="radio" name={`n${id}`} value={n} required onChange={() => setNotas({ ...notas, [id]: n })} /><span>{n}</span></label>)}</div>
+            {notas[id] <= 6 && <label className="campo"><span>O que pesou na nota?</span><select name={`m${id}`} required defaultValue=""><option value="" disabled>Escolha</option>{['atraso', 'preço', 'atendimento', 'qualidade', 'dano ao carro'].map(m => <option key={m}>{m}</option>)}</select></label>}
+          </fieldset>
+        ))}
+      </Form>
+      {c.disputa ? <p className="nota">Em análise pela equipe: {c.disputa}</p> : (
+        <details><summary>Algo deu errado? Contestar o pagamento</summary>
+          <Form classe="contorno" botao="Contestar pagamento" enviar={d => agir('contestar', d)}><Campo rotulo="O que aconteceu" name="motivo" maxLength={500} /></Form>
+        </details>
+      )}
+    </>
+  )
+}
+
+const Pagamentos = ({ c, liquido }: { c: any; liquido?: boolean }) => (
+  <ul className="pagamentos">{c.pagamentos.map((p: any) => <li key={p.tipo}><span>{p.tipo === 'visita' ? 'Visita do mecânico' : 'Guincho'}</span><strong>{reais(p.centavos - (liquido ? p.taxa : 0))}</strong><small>{liquido ? `já sem a taxa de ${reais(p.taxa)}, ` : ''}{p.situacao}</small></li>)}</ul>
+)
+const Resumo = ({ c, liquido }: { c: any; liquido?: boolean }) => <article className="resumo"><h3>{c.problema}</h3><p>{c.carro}, {ETAPA[c.situacao].toLowerCase()}{c.disputa ? ', com contestação' : ''}</p><Pagamentos c={c} liquido={liquido} /></article>
+
+// ---- oficina e guincho ----
+// Em tela estreita (e na demo, com três telas) o valor basta; a cena fica para o computador.
+const LARGO = matchMedia('(min-width: 861px)').matches
+
+function VisorPrestador({ c, oficina }: { c?: any; oficina: boolean }) {
+  if (!LARGO) return null
+  return (
+    <>
+      {oficina && !c ? <Cena key="o" qual="oficina" estado={() => ({ p: 1, boxVazio: true })} />
+        : <Cena key="e" qual="estrada" estado={() => ({ p: c ? PONTO[c.situacao] : 0.62, semMecanico: !c?.oficina_id })} inicio={c ? undefined : 0.45} suavidade={0.022} />}
+      <h1 key={c?.situacao}>{c ? `${ETAPA[c.situacao]}.` : oficina ? 'Box livre.' : 'Pronto para sair.'}</h1>
+    </>
+  )
+}
+
+export function Prestador({ eu }: { eu: any }) {
+  const { dados, erro, atualizar } = useDados('/chamados')
+  const oficina = eu.papel === 'oficina'
+  if (eu.situacao === 'pendente') return <Dividido visor={<><Cena qual={oficina ? 'oficina' : 'estrada'} estado={() => ({ p: 0 })} /><h1>Quase lá.</h1></>}><h2>Cadastro em análise</h2><p>A equipe está conferindo seus dados. Os chamados aparecem aqui assim que o acesso for liberado.</p></Dividido>
+  if (eu.situacao === 'suspenso') return <main className="estreito"><h1>Acesso suspenso</h1><p>Você não recebe novos chamados até a equipe concluir a análise.</p></main>
+  if (!dados) return <main className="estreito"><p role="status">{erro || 'Carregando…'}</p></main>
+  const ativos = dados.meus.filter(vivo).filter((c: any) => !(oficina && ['buscando_guincho', 'guincho_a_caminho', 'em_transporte'].includes(c.situacao)))
+  const outros = dados.meus.filter((c: any) => !ativos.includes(c))
+  const recebido = dados.meus.flatMap((c: any) => c.pagamentos).filter((p: any) => p.situacao !== 'reembolsado').reduce((s: number, p: any) => s + p.centavos - p.taxa, 0)
+  return (
+    <Dividido classe="ganho" visor={<><VisorPrestador c={ativos[0]} oficina={oficina} /><p className="saldo"><span>Seus atendimentos somam</span><strong key={recebido}>{reais(recebido)}</strong><span>{eu.reputacao.nps === null ? `Novo na plataforma, ${eu.reputacao.respostas} de 10 avaliações` : `NPS ${eu.reputacao.nps}`}</span></p></>}>
+      {erro && <p className="erro" role="alert">{erro}</p>}
+      {ativos.map((c: any) => <Atender key={c.id} c={c} oficina={oficina} atualizar={atualizar} />)}
+      <h2>Chamados perto de você</h2>
+      {!dados.abertos.length && <p className="espera">Nenhum chamado agora. Deixe esta tela aberta: eles aparecem sozinhos.</p>}
+      {dados.abertos.map((c: any) => (
+        <article className="chamado" key={c.id}>
+          <h3>{c.problema}</h3>
+          <p>{c.carro}. {c.liga ? 'O carro liga.' : 'O carro não liga.'} A {c.km.toLocaleString('pt-BR')} km de você.</p>
+          {c.laudo && <p className="nota">Mecânico: {c.laudo}</p>}
+          {c.foto && <img src={c.foto} alt="Foto enviada pelo motorista" />}
+          {c.minhaProposta && <p className="nota">Proposta enviada: {reais(c.minhaProposta.centavos)}, em {c.minhaProposta.minutos} min. Aguardando o motorista.</p>}
+          <Form botao={c.minhaProposta ? 'Atualizar proposta' : 'Enviar proposta'} classe={c.minhaProposta ? 'contorno' : 'amarelo'} enviar={d => api(`/chamados/${c.id}/proposta`, { centavos: centavos(d.valor), minutos: Number(d.minutos), inclui: d.inclui }).then(atualizar)}>
+            <div className="par">
+              <Campo rotulo={oficina ? 'Valor da visita (R$)' : 'Valor do guincho (R$)'} name="valor" inputMode="decimal" pattern="\d+([.,]\d{1,2})?" defaultValue={oficina ? '200' : '300'} />
+              <Campo rotulo="Chego em (min)" name="minutos" type="number" min={1} max={600} defaultValue={20} />
+            </div>
+            <Campo rotulo="O que está incluído" name="inclui" defaultValue={oficina ? 'Deslocamento, diagnóstico e reparo simples' : 'Retirada, transporte e entrega'} maxLength={200} />
+          </Form>
+        </article>
+      ))}
+      <Vinculos oficina={oficina} />
+      {outros.length > 0 && <><h2>Histórico</h2>{outros.map((c: any) => <Resumo key={c.id} c={c} liquido />)}</>}
+    </Dividido>
+  )
+}
+
+function Atender({ c, oficina, atualizar }: { c: any; oficina: boolean; atualizar: () => unknown }) {
+  const agir = (rota: string, body: unknown) => api(`/chamados/${c.id}/${rota}`, body).then(atualizar)
+  const mapa = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(c.endereco)}`
+  return (
+    <article className="chamado ativo">
+      <h2>{ETAPA[c.situacao]}</h2>
+      <p><strong>{c.problema}</strong><br />{c.carro}<br />{c.endereco} <a href={mapa} target="_blank" rel="noopener noreferrer">Ver rota</a></p>
+      {!oficina && <p>Levar para: {c.destino ?? c.oficina?.nome}</p>}
+      {c.situacao === 'em_atendimento' ? <Resultado agir={agir} /> : (
+        <Form key={c.situacao} botao={c.situacao === 'em_transporte' ? 'Confirmar entrega' : oficina ? 'Confirmar chegada' : 'Confirmar retirada'} enviar={d => agir('codigo', d)}>
+          <Campo rotulo="Código do motorista" name="codigo" inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="off" />
+        </Form>
+      )}
+      <Pessoa p={c.motorista} papel="Motorista" />
+    </article>
+  )
+}
+
+function Resultado({ agir }: { agir: (r: string, b: unknown) => Promise<unknown> }) {
+  return (
+    <Form botao="Registrar resultado" enviar={d => agir('resultado', { laudo: d.laudo, resolvido: d.resolvido === 'sim' })}>
+      <Campo rotulo="O que você encontrou" name="laudo" defaultValue={EXEMPLO ? 'Correia dentada quebrada' : undefined} maxLength={500} />
+      <fieldset>
+        <legend>Resultado</legend>
+        <label className="opcao"><input type="radio" name="resolvido" value="sim" required /> Resolvido no local</label>
+        <label className="opcao"><input type="radio" name="resolvido" value="nao" /> Precisa de guincho</label>
+      </fieldset>
+    </Form>
+  )
+}
+
+function Vinculos({ oficina }: { oficina: boolean }) {
+  const { dados = [], atualizar } = useDados<any[]>('/vinculos')
+  return (
+    <section>
+      <h2>{oficina ? 'Seus guinchos' : 'Oficinas vinculadas'}</h2>
+      {!dados.length && <p>{oficina ? 'Convide um guincho para receber seus chamados primeiro.' : 'Quando uma oficina convidar você, o convite aparece aqui.'}</p>}
+      <ul className="lista">{dados.map(v => <li key={v.id}><strong>{v.nome}</strong>{v.aceito ? <span>Vinculado</span> : oficina ? <span>Convite enviado</span> : <button className="botao contorno" onClick={() => api(`/vinculos/${v.id}/aceitar`, {}).then(atualizar)}>Aceitar convite</button>}</li>)}</ul>
+      {oficina && <details><summary>Convidar guincho</summary><Form classe="contorno" botao="Convidar" enviar={d => api('/vinculos', d).then(atualizar)}><Campo rotulo="Celular do guincho" name="celular" type="tel" /></Form></details>}
+    </section>
+  )
+}
+
+// ---- equipe interna ----
+export function Admin() {
+  const { dados: d, erro, atualizar } = useDados('/admin')
+  if (!d) return <p role="status">{erro || 'Carregando…'}</p>
+  const n = d.numeros
+  const situar = (id: number, situacao: string) => () => api(`/admin/prestadores/${id}`, { situacao }).then(atualizar)
+  return (
+    <>
+      <h1>Equipe interna</h1>
+      <dl className="placar">
+        {[['Chamados', n.chamados], ['Encerrados', n.encerrados], ['Resolvidos no local', n.encerrados ? `${Math.round((n.no_local / n.encerrados) * 100)}%` : '–'], ['Pago no app', reais(n.movimentado)], ['Taxas da plataforma', reais(n.taxas)]].map(([t, v]) => <div key={t}><dt>{t}</dt><dd>{v}</dd></div>)}
+      </dl>
+      <h2>Contestações</h2>
+      {!d.disputas.length && <p>Nenhum pagamento contestado.</p>}
+      {d.disputas.map((c: any) => (
+        <article className="chamado" key={c.id}>
+          <h3>Chamado {c.id}: {c.disputa}</h3><p>{c.carro}. {c.laudo}</p><Pagamentos c={c} />
+          <div className="par">
+            <Form classe="contorno" botao="Reembolsar motorista" enviar={() => api(`/admin/disputas/${c.id}`, { reembolsar: true }).then(atualizar)} />
+            <Form classe="contorno" botao="Liberar repasse" enviar={() => api(`/admin/disputas/${c.id}`, { reembolsar: false }).then(atualizar)} />
+          </div>
+        </article>
+      ))}
+      <h2>Prestadores</h2>
+      <div className="rola"><table>
+        <thead><tr><th>Nome</th><th>Tipo</th><th>Contato</th><th>Documentos</th><th>Avaliação</th><th>Situação</th><th>Ação</th></tr></thead>
+        <tbody>{d.prestadores.map((p: any) => (
+          <tr key={p.id}>
+            <th>{p.nome}</th><td>{p.papel}{p.papel === 'oficina' && ` ${p.plano === 'pro' ? 'Pro' : 'Básico'}`}</td><td>{p.celular}<br />{p.email}</td>
+            <td>{p.documento ?? 'Sem documento'}{p.placa && <><br />{p.placa}, seguro até {p.seguro_validade}, CNH até {p.cnh_validade}</>}</td>
+            <td>{p.reputacao.nps === null ? 'Novo' : `NPS ${p.reputacao.nps}`}</td><td><span className="situacao" data-s={p.situacao}>{p.situacao}</span></td>
+            <td>{p.situacao === 'aprovado' ? <button className="botao contorno" onClick={situar(p.id, 'suspenso')}>Suspender</button> : <button className="botao amarelo" onClick={situar(p.id, 'aprovado')}>Aprovar</button>}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+    </>
+  )
+}
+
