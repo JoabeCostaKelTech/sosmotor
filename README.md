@@ -1,4 +1,4 @@
-# Socorro Já
+# Acode
 
 Protótipo do Hackathon Keltech: um pedido só, do mecânico no local ao guincho.
 React + TypeScript (Vite), API em Node (Express) e SQLite embutido no Node.

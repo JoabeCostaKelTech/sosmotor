@@ -8,7 +8,7 @@ import { Link, Menu, Pictograma } from './ui.tsx'
 
 const Rodape = () => (
   <footer>
-    <p>Protótipo do Hackathon Keltech. O nome é provisório. Valores marcados como hipótese ainda serão confirmados no piloto.</p>
+    <p>Protótipo do Hackathon Keltech. Valores marcados como hipótese ainda serão confirmados no piloto.</p>
     <Link para="/demo">Ver a demonstração</Link>
   </footer>
 )

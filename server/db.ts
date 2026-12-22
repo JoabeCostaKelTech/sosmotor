@@ -83,7 +83,7 @@ export const CENTRO = { lat: -23.5505, lng: -46.6333 }
 const vazio = !db.prepare('SELECT 1 FROM usuarios').get()
 if (vazio && PROD) {
   if (!process.env.ADMIN_PASSWORD) throw new Error('Defina ADMIN_PASSWORD para criar o acesso administrativo.')
-  db.prepare("INSERT INTO usuarios (papel,nome,email,senha,situacao) VALUES ('admin','Equipe interna','admin@socorroja.local',?,'aprovado')").run(hashSenha(process.env.ADMIN_PASSWORD))
+  db.prepare("INSERT INTO usuarios (papel,nome,email,senha,situacao) VALUES ('admin','Equipe interna','admin@acode.local',?,'aprovado')").run(hashSenha(process.env.ADMIN_PASSWORD))
 } else if (vazio) {
   // Dados fictícios, só fora de produção.
   const senha = hashSenha('demo1234')

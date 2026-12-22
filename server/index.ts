@@ -14,4 +14,4 @@ if (PROD) {
   app.use((await createServer({ server: { middlewareMode: true, hmr: { port: 24679 } } })).middlewares)
 }
 const porta = Number(process.env.PORT ?? 3000)
-app.listen(porta, () => console.log(`Socorro Já em http://localhost:${porta}`))
+app.listen(porta, () => console.log(`Acode em http://localhost:${porta}`))

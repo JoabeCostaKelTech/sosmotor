@@ -3,7 +3,7 @@ import { api, guardarSessao, ir, sessao, useDados } from './api.ts'
 import { Cena, Dividido } from './Historia.tsx'
 import { Inicio, Oficinas } from './Landing.tsx'
 import { Admin, Motorista, Prestador } from './Painel.tsx'
-import { Campo, Form, Link, Menu } from './ui.tsx'
+import { Campo, Form, Link, Marca, Menu } from './ui.tsx'
 
 export function App() {
   const [caminho, setCaminho] = useState(location.pathname)
@@ -152,7 +152,7 @@ function Demo() {
   return (
     <div className="demo">
       <header className="topo">
-        <Link para="/" className="marca">Socorro Já</Link>
+        <Marca />
         <p className="fala" role="status" key={fala}>{fala}</p>
         <div>
           <button className="texto" onClick={() => api('/demo/zerar', {}).then(() => location.reload())}>Recomeçar</button>

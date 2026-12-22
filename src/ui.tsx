@@ -5,6 +5,9 @@ export const Link = ({ para, className, atual, children }: { para: string; class
   <a href={para} className={className} aria-current={atual ? 'page' : undefined} onClick={e => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); ir(para) } }}>{children}</a>
 )
 
+/** O símbolo é o A do nome: triângulo de sinalização em cima, pista embaixo. */
+export const Marca = () => <Link para="/" className="marca"><img src="/simbolo.svg" alt="Acode" width="19" height="18" /><span aria-hidden="true">code</span></Link>
+
 const DESTINOS = [
   { para: '/', nome: 'Preciso de socorro', em: ['/'] },
   { para: '/oficinas', nome: 'Sou oficina', em: ['/oficinas', '/cadastro/oficina'] },
@@ -24,7 +27,7 @@ export function Menu({ children }: { children?: ReactNode }) {
   const conta = sessao() ? '/painel' : '/entrar'
   return (
     <header className="topo" data-rolou={rolou || undefined}>
-      <Link para="/" className="marca">Socorro Já</Link>
+      <Marca />
       {children ?? <>
         <button className="abre-menu" popoverTarget="menu">Menu</button>
         {/* No celular é um popover nativo (Esc e toque fora fecham); no computador, a mesma lista fica na barra. */}
