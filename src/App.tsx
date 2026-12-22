@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { MENSALIDADE, META_PRO, reais } from '../shared/regras.ts'
 import { api, guardarSessao, ir, sessao, useDados } from './api.ts'
 import { Cena, Dividido } from './Historia.tsx'
 import { Inicio, Oficinas } from './Landing.tsx'
@@ -83,25 +84,20 @@ function Cadastro({ papel }: { papel: 'oficina' | 'guincho' }) {
   return (
     <>
       <Menu />
-      <Dividido visor={<><Cena key={papel} qual={guincho ? 'estrada' : 'oficina'} estado={() => ({ p: guincho ? 0.81 : 1 })} inicio={guincho ? 0.45 : 0} suavidade={0.02} /><h1>{guincho ? 'Corrida perto de você.' : 'Encha o seu box.'}</h1></>}>
+      <Dividido visor={<><Cena key={papel} qual={guincho ? 'estrada' : 'oficina'} estado={() => ({ p: guincho ? 0.81 : 1 })} inicio={guincho ? 0.45 : 0} suavidade={0.02} /><h1>{guincho ? 'Corrida perto de você, com pagamento garantido.' : 'Encha o seu box.'}</h1></>}>
         <h2>{guincho ? 'Cadastrar guincho' : 'Cadastrar oficina'}</h2>
         <p>A equipe confere os dados e libera o acesso aos chamados.</p>
+        <p className="nota">Você começa no Básico: {reais(MENSALIDADE.basico)} por mês e {guincho ? '5% da corrida' : '15% da visita'}. Com {META_PRO} ou mais chamados atendidos no mês, a mensalidade é zero{guincho ? '' : ' e a taxa do mês seguinte cai para 5%'} (hipótese).</p>
         <Form key={papel} botao="Enviar cadastro" enviar={async d => { guardarSessao((await api('/cadastro', { ...d, papel })).token); ir('/painel') }}>
           <Campo rotulo={guincho ? 'Nome do guincho ou responsável' : 'Nome da oficina'} name="nome" maxLength={80} />
           <Campo rotulo={guincho ? 'CPF ou CNPJ' : 'CNPJ'} name="documento" inputMode="numeric" />
           <Campo rotulo="Celular com DDD" name="celular" type="tel" autoComplete="tel" />
           <Campo rotulo="Endereço" name="endereco" autoComplete="street-address" />
-          {guincho ? <>
+          {guincho && <>
             <Campo rotulo="Placa do guincho" name="placa" maxLength={8} />
             <Campo rotulo="Validade da CNH" name="cnh_validade" type="date" />
             <Campo rotulo="Validade do seguro" name="seguro_validade" type="date" dica="Precisa cobrir o veículo transportado." />
-          </> : (
-            <fieldset>
-              <legend>Plano</legend>
-              <label className="opcao"><input type="radio" name="plano" value="pro" defaultChecked /><span><strong>Pro</strong>R$ 99 por mês e 5% da visita</span></label>
-              <label className="opcao"><input type="radio" name="plano" value="basico" /><span><strong>Básico</strong>Sem mensalidade e 15% da visita</span></label>
-            </fieldset>
-          )}
+          </>}
           <Campo rotulo="E-mail" name="email" type="email" autoComplete="email" />
           <Campo rotulo="Senha" name="senha" type="password" minLength={8} autoComplete="new-password" dica="Pelo menos 8 caracteres." />
         </Form>

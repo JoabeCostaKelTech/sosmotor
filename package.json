@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "tsx server/index.ts",
     "build": "tsc --noEmit && vite build",
+    "vercel-build": "npm run build && tsx server/empacotar.ts",
     "start": "NODE_ENV=production tsx server/index.ts",
     "test": "tsx server/test.ts"
   },

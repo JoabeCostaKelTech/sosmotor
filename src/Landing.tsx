@@ -1,10 +1,10 @@
 import { useRef, useState, type RefObject } from 'react'
-import { custoMensal, reais } from '../shared/regras.ts'
+import { MENSALIDADE, META_PRO, custoMensal, planoPor, reais } from '../shared/regras.ts'
 import { ir, sessao } from './api.ts'
 import { EntrarCelular } from './App.tsx'
 import { Historia } from './Historia.tsx'
 import { NovoChamado } from './Painel.tsx'
-import { Link, Menu, Pictograma } from './ui.tsx'
+import { Link, Menu, Pictograma, Regua } from './ui.tsx'
 
 const Rodape = () => (
   <footer>
@@ -66,28 +66,22 @@ export function Inicio() {
   )
 }
 
-function Regua({ rotulo, valor, mudar, min, max, passo = 1, mostra }: { rotulo: string; valor: number; mudar: (n: number) => void; min: number; max: number; passo?: number; mostra: string }) {
-  return <label className="regua"><span>{rotulo}<output>{mostra}</output></span><input type="range" min={min} max={max} step={passo} value={valor} onChange={e => mudar(+e.target.value)} /></label>
-}
-
 export function Oficinas() {
   const [horas, setHoras] = useState(40)
   const [hora, setHora] = useState(100)
   const [chamados, setChamados] = useState(10)
   const [visita, setVisita] = useState(200)
   const bruto = chamados * visita * 100
-  const pro = custoMensal('pro', chamados, visita * 100)
-  const basico = custoMensal('basico', chamados, visita * 100)
-  const plano = pro <= basico ? 'Pro' : 'Básico'
-  const custo = Math.min(pro, basico)
+  const pro = planoPor(chamados) === 'pro'
+  const custo = custoMensal(chamados, visita * 100)
   return (
     <div className="noite">
       <Menu />
       <main>
         <Historia cena="oficina"
-          abertura={<><h1>Seu box vazio vira serviço hoje.</h1><p>Receba chamados de motoristas parados perto da oficina. Você define o preço e recebe pelo app.</p><span className="role">Role para encher o box</span></>}
+          abertura={<><h1 className="longo">Receba chamados de motoristas perto da sua oficina.</h1><p>Seu box vazio vira serviço. Você define o preço e recebe pelo app.</p><span className="role">Role para encher o box</span></>}
           passos={[{ titulo: 'O carro chega.\nO conserto é todo seu.', texto: 'Se não resolver na rua, seu guincho traz o carro para cá. O serviço fechado na oficina não tem taxa.' }]}
-          acao={<><Link para="/cadastro/oficina" className="botao amarelo">Quero participar do piloto</Link><p className="miudo">Piloto Pro de 60 dias, a R$ 99 por mês. Para oficinas de 3 a 10 funcionários.</p></>} />
+          acao={<><Link para="/cadastro/oficina" className="botao amarelo">Quero receber chamados</Link><p className="miudo">Com {META_PRO} ou mais chamados atendidos no mês, sem mensalidade. Abaixo disso, {reais(MENSALIDADE.basico)} (hipótese).</p></>} />
 
         <section className="calculo">
           <h2>Quanto custa o seu box vazio?</h2>
@@ -100,36 +94,36 @@ export function Oficinas() {
             <div>
               <Regua rotulo="Chamados atendidos por mês" valor={chamados} mudar={setChamados} min={1} max={30} mostra={String(chamados)} />
               <Regua rotulo="Preço da sua visita" valor={visita} mudar={setVisita} min={80} max={400} passo={10} mostra={reais(visita * 100)} />
-              <p className="conta ganho">Sobram em visitas<strong>{reais(bruto - custo)}</strong>já pagos {reais(custo)} à plataforma no plano {plano}</p>
+              <p className="conta ganho">Sobram em visitas<strong>{reais(bruto - custo)}</strong>já pagos {reais(custo)} à plataforma no plano {pro ? 'Pro' : 'Básico'}</p>
             </div>
           </div>
-          <small>Valores iniciais são hipótese. O resultado não desconta combustível nem mão de obra, e não inclui os consertos.</small>
+          <small>Valores iniciais são hipótese, e o volume depende da região. O resultado não desconta combustível nem mão de obra, e não inclui os consertos.</small>
         </section>
 
         <section className="faixa">
-          <h2>O que muda no seu mês</h2>
+          <h2>O que muda na sua oficina</h2>
           <div className="tres">
-            <p><strong>Menos hora parada</strong>10 chamados por mês é a meta por oficina no piloto (hipótese).</p>
-            <p><strong>Visita paga, mesmo sem conserto</strong>O motorista paga antes de você sair. O repasse vem no fim do atendimento.</p>
-            <p><strong>O conserto é todo seu</strong>A taxa incide só sobre a visita. O serviço fechado na oficina não tem taxa.</p>
+            <p><strong>Chamados perto da oficina</strong>O pedido já chega com o problema, a foto e a distância. Você responde só ao que vale a pena.</p>
+            <p><strong>Pagamento garantido</strong>O motorista paga antes de você sair. O repasse vem no fim do atendimento.</p>
+            <p><strong>Conserto sem taxa</strong>A taxa é só da visita. Se 4 visitas virarem conserto de R$ 800, com 40% de margem, são R$ 1.280 no mês (hipótese).</p>
           </div>
         </section>
 
         <section className="faixa planos">
           <div>
-            <h2>5 chamados no mês, ou a mensalidade volta.</h2>
-            <p>Garantia do piloto (hipótese).</p>
-            <Link para="/cadastro/oficina" className="botao amarelo">Quero participar do piloto</Link>
+            <h2>{META_PRO} chamados no mês, mensalidade zero.</h2>
+            <p>Você não escolhe plano: ele segue os chamados que você atendeu. O volume não é garantido, e a mensalidade não é devolvida se vierem poucos.</p>
+            <Link para="/cadastro/oficina" className="botao amarelo">Quero receber chamados</Link>
           </div>
           <div>
             <table>
-              <thead><tr><th>Plano</th><th>Mensal</th><th>Taxa da visita</th><th>Com {chamados} chamados</th></tr></thead>
+              <thead><tr><th>Chamados no mês</th><th>Plano</th><th>Mensalidade</th><th>Taxa da visita</th></tr></thead>
               <tbody>
-                <tr><th>Pro</th><td>R$ 99</td><td>5%</td><td>{reais(pro)}</td></tr>
-                <tr><th>Básico</th><td>R$ 0</td><td>15%</td><td>{reais(basico)}</td></tr>
+                <tr><th>{META_PRO} ou mais</th><td>Pro</td><td>{reais(MENSALIDADE.pro)}</td><td>5%</td></tr>
+                <tr><th>Menos de {META_PRO}</th><td>Básico</td><td>{reais(MENSALIDADE.basico)}</td><td>15%</td></tr>
               </tbody>
             </table>
-            <small>Preços em hipótese, a confirmar nas conversas e no piloto.</small>
+            <small>Quem começa entra no Básico. A taxa de cada mês segue o plano alcançado no mês anterior. Preços em hipótese, a confirmar nas conversas e no piloto.</small>
           </div>
         </section>
       </main>

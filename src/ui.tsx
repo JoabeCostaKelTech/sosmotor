@@ -78,6 +78,10 @@ export const Guias = ({ nomes, atual, trocar, novos = 0 }: { nomes: string[]; at
   </nav>
 )
 
+export function Regua({ rotulo, valor, mudar, min, max, passo = 1, mostra }: { rotulo: string; valor: number; mudar: (n: number) => void; min: number; max: number; passo?: number; mostra: string }) {
+  return <label className="regua"><span>{rotulo}<output>{mostra}</output></span><input type="range" min={min} max={max} step={passo} value={valor} onChange={e => mudar(+e.target.value)} /></label>
+}
+
 const TRACOS = {
   mecanico: 'M31 7a10 10 0 0 0-12.600 12.600L6 32a4.200 4.200 0 0 0 6 6l12.400-12.400A10 10 0 0 0 37 13l-6 6-6-6z',
   guincho: 'M3 30V17h9l5 7v6zM17 27h26M22 27 40 14M10 34a3 3 0 1 0 .01 0M34 34a3 3 0 1 0 .01 0',

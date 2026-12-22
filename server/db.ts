@@ -3,7 +3,8 @@ import { mkdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { taxa } from '../shared/regras.ts'
 
-export const PROD = process.env.NODE_ENV === 'production'
+// DEMO=1 libera os acessos fictícios num servidor público: só para apresentação.
+export const PROD = process.env.NODE_ENV === 'production' && process.env.DEMO !== '1'
 const arquivo = process.env.DB_PATH ?? 'data/socorro.db'
 if (arquivo === 'data/socorro.db') mkdirSync('data', { recursive: true })
 
@@ -16,7 +17,6 @@ CREATE TABLE IF NOT EXISTS usuarios (
   papel TEXT NOT NULL CHECK (papel IN ('motorista','oficina','guincho','admin')),
   nome TEXT NOT NULL, celular TEXT, email TEXT UNIQUE, documento TEXT, senha TEXT,
   situacao TEXT NOT NULL DEFAULT 'pendente' CHECK (situacao IN ('pendente','aprovado','suspenso')),
-  plano TEXT NOT NULL DEFAULT 'basico' CHECK (plano IN ('basico','pro')),
   endereco TEXT, placa TEXT, seguro_validade TEXT, cnh_validade TEXT,
   lat REAL, lng REAL, raio_km REAL NOT NULL DEFAULT 10,
   criado INTEGER NOT NULL DEFAULT (unixepoch())
@@ -54,7 +54,14 @@ CREATE TABLE IF NOT EXISTS avaliacoes (
   nota INTEGER NOT NULL CHECK (nota BETWEEN 0 AND 10), motivo TEXT, criado INTEGER NOT NULL DEFAULT (unixepoch()),
   PRIMARY KEY (chamado_id, prestador_id)
 );
+CREATE TABLE IF NOT EXISTS precos (
+  id INTEGER PRIMARY KEY, prestador_id INTEGER NOT NULL REFERENCES usuarios(id), desde INTEGER NOT NULL DEFAULT (unixepoch()), dados TEXT NOT NULL
+);
 `)
+// Colunas que chegaram depois: bancos antigos recebem aqui.
+for (const [tabela, coluna, tipo] of [['chamados', 'veiculo', "TEXT NOT NULL DEFAULT 'passeio'"], ['chamados', 'categoria', "TEXT NOT NULL DEFAULT 'outro'"], ['chamados', 'destino_km', 'INTEGER'],
+  ['chamados', 'foto_retirada', 'TEXT'], ['chamados', 'foto_entrega', 'TEXT'], ['propostas', 'detalhe', 'TEXT']])
+  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(tabela, coluna)) db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${coluna} ${tipo}`)
 
 export function transacao<T>(fn: () => T): T {
   db.exec('BEGIN IMMEDIATE')
@@ -87,38 +94,41 @@ if (vazio && PROD) {
 } else if (vazio) {
   // Dados fictícios, só fora de produção.
   const senha = hashSenha('demo1234')
-  const ins = db.prepare(`INSERT INTO usuarios (papel,nome,celular,email,senha,situacao,plano,endereco,placa,seguro_validade,cnh_validade,lat,lng)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  const ins = db.prepare(`INSERT INTO usuarios (papel,nome,celular,email,senha,situacao,endereco,placa,seguro_validade,cnh_validade,lat,lng)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
   const { lat, lng } = CENTRO
-  ins.run('admin', 'Equipe interna', null, 'admin@demo.test', senha, 'aprovado', 'basico', null, null, null, null, null, null)
-  ins.run('motorista', 'Motorista Demo', '11900000001', null, null, 'aprovado', 'basico', null, null, null, null, null, null)
-  const o = ins.run('oficina', 'Oficina Demo Centro', '11900000002', 'oficina@demo.test', senha, 'aprovado', 'pro', 'Rua Exemplo, 100', null, null, null, lat + 0.01, lng)
-  ins.run('oficina', 'Oficina Demo Norte', '11900000003', 'oficina2@demo.test', senha, 'aprovado', 'basico', 'Rua Exemplo, 200', null, null, null, lat + 0.02, lng + 0.01)
-  const g = ins.run('guincho', 'Guincho Demo', '11900000004', 'guincho@demo.test', senha, 'aprovado', 'basico', 'Rua Exemplo, 300', 'DEM0A00', '2099-12-31', '2099-12-31', lat - 0.01, lng)
-  ins.run('oficina', 'Oficina Demo Pendente', '11900000005', 'oficina3@demo.test', senha, 'pendente', 'pro', 'Rua Exemplo, 400', null, null, null, lat, lng)
+  ins.run('admin', 'Equipe interna', null, 'admin@demo.test', senha, 'aprovado', null, null, null, null, null, null)
+  ins.run('motorista', 'Motorista Demo', '11900000001', null, null, 'aprovado', null, null, null, null, null, null)
+  const o = ins.run('oficina', 'Oficina Demo Centro', '11900000002', 'oficina@demo.test', senha, 'aprovado', 'Rua Exemplo, 100', null, null, null, lat + 0.01, lng)
+  ins.run('oficina', 'Oficina Demo Norte', '11900000003', 'oficina2@demo.test', senha, 'aprovado', 'Rua Exemplo, 200', null, null, null, lat + 0.02, lng + 0.01)
+  const g = ins.run('guincho', 'Guincho Demo', '11900000004', 'guincho@demo.test', senha, 'aprovado', 'Rua Exemplo, 300', 'DEM0A00', '2099-12-31', '2099-12-31', lat - 0.01, lng)
+  ins.run('oficina', 'Oficina Demo Pendente', '11900000005', 'oficina3@demo.test', senha, 'pendente', 'Rua Exemplo, 400', null, null, null, lat, lng)
   db.prepare('INSERT INTO vinculos VALUES (?,?,1)').run(o.lastInsertRowid, g.lastInsertRowid)
 }
 
 // ---- histórico fictício da demo ----
-const MOTORISTAS = ['Ana Souza', 'Bruno Lima', 'Carla Nunes', 'Diego Ramos', 'Elisa Prado', 'Fábio Teixeira', 'Gabriela Rocha'].map((nome, i) => ({ nome, celular: i ? `119000001${String(i).padStart(2, '0')}` : '11900000001' }))
-type Linha = [dias: number, motorista: number, problema: string, carro: string, endereco: string, laudo: string, visita: number, guincho: number, notaMecanico?: number, notaGuincho?: number]
+const MOTORISTAS = [
+  ['Ana Souza', 'Gol 2015 vermelho'], ['Bruno Lima', 'Onix 2019 prata'], ['Carla Nunes', 'HB20 2017 branco'], ['Diego Ramos', 'Palio 2012 azul'],
+  ['Elisa Prado', 'Fox 2014 preto'], ['Fábio Teixeira', 'Civic 2016 cinza'], ['Gabriela Rocha', 'Ka 2018 branco'],
+].map(([nome, carro], i) => ({ nome, carro, celular: i ? `119000001${String(i).padStart(2, '0')}` : '11900000001' }))
+type Linha = [motorista: number, problema: string, endereco: string, laudo: string, visita: number, guincho: number, notaMecanico?: number, notaGuincho?: number]
 const HISTORICO: Linha[] = [
-  [41, 1, 'Bateria descarregada', 'Onix 2019 prata', 'Rua das Palmeiras, 210', 'Bateria trocada no local', 180, 0, 10],
-  [38, 2, 'Pneu furado e sem estepe', 'HB20 2017 branco', 'Av. do Mercado, 88', '', 0, 260, undefined, 9],
-  [35, 3, 'Motor esquentou na subida', 'Palio 2012 azul', 'Rua do Campo, 45', 'Radiador com vazamento', 200, 320, 9, 10],
-  [31, 0, 'Não dá partida', 'Gol 2015 vermelho', 'Rua das Acácias, 72', 'Cabo da bateria solto, resolvido', 180, 0, 10],
-  [29, 4, 'Embreagem parou de funcionar', 'Fox 2014 preto', 'Av. da Estação, 1200', 'Cabo da embreagem rompido', 200, 300, 10, 10],
-  [26, 5, 'Farol e painel apagaram', 'Civic 2016 cinza', 'Rua Nova, 310', 'Fusível principal trocado', 190, 0, 9],
-  [23, 6, 'Carro caiu no buraco e entortou a roda', 'Ka 2018 branco', 'Rua da Feira, 19', '', 0, 280, undefined, 10],
-  [20, 1, 'Barulho forte no motor', 'Onix 2019 prata', 'Av. do Mercado, 540', 'Correia do alternador gasta', 200, 300, 8, 9],
-  [17, 2, 'Freio baixou até o fim', 'HB20 2017 branco', 'Rua do Campo, 130', 'Vazamento no cilindro de freio', 220, 340, 10, 10],
-  [14, 3, 'Bateria descarregada', 'Palio 2012 azul', 'Rua das Palmeiras, 98', 'Carga feita e alternador testado', 180, 0, 10],
-  [12, 4, 'Vazou óleo na garagem', 'Fox 2014 preto', 'Rua Nova, 77', 'Junta do cárter rompida', 200, 290, 9, 8],
-  [9, 0, 'Pneu rasgou na avenida', 'Gol 2015 vermelho', 'Av. da Estação, 630', '', 0, 250, undefined, 10],
-  [7, 5, 'Câmbio travou em ponto morto', 'Civic 2016 cinza', 'Rua da Feira, 204', 'Trambulador desgastado', 220, 360, 10, 9],
-  [5, 6, 'Não dá partida', 'Ka 2018 branco', 'Rua das Acácias, 15', 'Motor de arranque limpo e testado', 190, 0, 7],
-  [3, 1, 'Fumaça saindo do capô', 'Onix 2019 prata', 'Av. do Mercado, 1010', 'Mangueira do radiador furada', 200, 310, 10, 10],
-  [2, 4, 'Bateu na guia e a roda travou', 'Fox 2014 preto', 'Rua do Campo, 402', 'Braço da suspensão quebrado', 200, 330, 9, 4],
+  [1, 'Bateria descarregada', 'Rua das Palmeiras, 210', 'Bateria trocada no local', 180, 0, 10],
+  [2, 'Pneu furado e sem estepe', 'Av. do Mercado, 88', '', 0, 260, undefined, 9],
+  [3, 'Motor esquentou na subida', 'Rua do Campo, 45', 'Radiador com vazamento', 200, 320, 9, 10],
+  [0, 'Não dá partida', 'Rua das Acácias, 72', 'Cabo da bateria solto, resolvido', 180, 0, 10],
+  [4, 'Embreagem parou de funcionar', 'Av. da Estação, 1200', 'Cabo da embreagem rompido', 200, 300, 10, 10],
+  [5, 'Farol e painel apagaram', 'Rua Nova, 310', 'Fusível principal trocado', 190, 0, 9],
+  [6, 'Caiu no buraco e entortou a roda', 'Rua da Feira, 19', '', 0, 280, undefined, 10],
+  [1, 'Barulho forte no motor', 'Av. do Mercado, 540', 'Correia do alternador gasta', 200, 300, 8, 9],
+  [2, 'Freio baixou até o fim', 'Rua do Campo, 130', 'Vazamento no cilindro de freio', 220, 340, 10, 10],
+  [3, 'Bateria arriou no mercado', 'Rua das Palmeiras, 98', 'Carga feita e alternador testado', 180, 0, 10],
+  [4, 'Vazou óleo na garagem', 'Rua Nova, 77', 'Junta do cárter rompida', 200, 290, 9, 8],
+  [0, 'Pneu rasgou na avenida', 'Av. da Estação, 630', '', 0, 250, undefined, 10],
+  [5, 'Câmbio travou em ponto morto', 'Rua da Feira, 204', 'Trambulador desgastado', 220, 360, 10, 9],
+  [6, 'Motor de arranque falhou', 'Rua das Acácias, 15', 'Motor de arranque limpo e testado', 190, 0, 7],
+  [1, 'Fumaça saindo do capô', 'Av. do Mercado, 1010', 'Mangueira do radiador furada', 200, 310, 10, 10],
+  [4, 'Bateu na guia e a roda travou', 'Rua do Campo, 402', 'Braço da suspensão quebrado', 200, 330, 9, 4],
 ]
 
 /** Apaga e recria os chamados dos motoristas fictícios. Cadastros e chamados de outras pessoas ficam. */
@@ -138,6 +148,16 @@ export function semear() {
     db.prepare('INSERT INTO vinculos VALUES (?,?,?) ON CONFLICT DO UPDATE SET aceito = excluded.aceito').run(papel === 'guincho' ? oficina : id, papel === 'guincho' ? id : guincho, aceito)
   }
 
+  // Preços da demo: com 8 km, a visita sai por R$ 200 e o guincho por R$ 300, como no exemplo do PRD.
+  db.prepare('UPDATE usuarios SET lat = ?, lng = ? WHERE id = ?').run(CENTRO.lat + 0.0553, CENTRO.lng, oficina)
+  const precificar = db.prepare('INSERT INTO precos (prestador_id, desde, dados) VALUES (?,0,?)')
+  const consertos = { partida: [15000, 30000], bateria: [35000, 60000], pneu: [6000, 15000], motor: [30000, 90000], freio: [20000, 50000] }
+  for (const [id, p] of [[oficina, { km: 100, saida: 19200, consertos }], [um("email = 'oficina2@demo.test'"), { km: 200, saida: 17000, consertos }], [guincho, { km: 500, saida: 26000, noturno: 6000, folga: 4000, veiculos: { passeio: 0, moto: 0, utilitario: 8000 } }]] as const) {
+    if (!id) continue
+    db.prepare('DELETE FROM precos WHERE prestador_id = ?').run(id)
+    precificar.run(id, JSON.stringify({ noturno: 0, folga: 0, veiculos: { passeio: 0, moto: 0, utilitario: 0 }, consertos: {}, ...p }))
+  }
+
   const quem = MOTORISTAS.map(m => {
     db.prepare("INSERT INTO usuarios (papel,nome,celular,situacao) SELECT 'motorista',?,?,'aprovado' WHERE NOT EXISTS (SELECT 1 FROM usuarios WHERE papel = 'motorista' AND celular = ?)").run(m.nome, m.celular, m.celular)
     const id = um(`papel = 'motorista' AND celular = '${m.celular}'`)!
@@ -153,17 +173,24 @@ export function semear() {
     VALUES (?,?,?,?,?,?,0,?,?,?,?,'0000','0000','0000',?,?,?,?,?)`)
   const pagar = db.prepare('INSERT INTO pagamentos (chamado_id,prestador_id,tipo,centavos,taxa,situacao) VALUES (?,?,?,?,?,?)')
   const avaliar = db.prepare('INSERT INTO avaliacoes (chamado_id,prestador_id,nota,motivo,criado) VALUES (?,?,?,?,?)')
-  for (const [dias, m, problema, carro, endereco, laudo, visita, reboque, notaM, notaG] of HISTORICO) {
-    const inicio = agora - dias * 86400, fim = inicio + 5400
+  const registrar = ([m, problema, endereco, laudo, visita, reboque, notaM, notaG]: Linha, fim: number) => {
     const dano = notaG !== undefined && notaG <= 6
-    const { lastInsertRowid: id } = chamado.run(quem[m], endereco, CENTRO.lat, CENTRO.lng, problema, carro, visita ? null : 'Oficina escolhida pelo motorista', 'encerrado', visita ? oficina : null, reboque ? guincho : null, laudo || null, dano ? 'Risco na porta depois do transporte' : null, inicio, null, fim)
+    const { lastInsertRowid: id } = chamado.run(quem[m], endereco, CENTRO.lat, CENTRO.lng, problema, MOTORISTAS[m].carro, visita ? null : 'Oficina escolhida pelo motorista', 'encerrado', visita ? oficina : null, reboque ? guincho : null, laudo || null, dano ? 'Risco na porta depois do transporte' : null, fim - 3600, null, fim)
     const situacao = dano ? 'retido' : 'repassado'
     if (visita) pagar.run(id, oficina, 'visita', visita * 100, taxa('visita', visita * 100, 'pro'), situacao)
-    if (reboque) pagar.run(id, guincho, 'guincho', reboque * 100, taxa('guincho', reboque * 100, 'basico'), situacao)
+    if (reboque) pagar.run(id, guincho, 'guincho', reboque * 100, taxa('guincho', reboque * 100, 'pro'), situacao)
     if (notaM !== undefined) avaliar.run(id, oficina, notaM, null, fim)
     if (notaG !== undefined) avaliar.run(id, guincho, notaG, dano ? 'dano ao carro' : null, fim)
   }
+  // Mês passado completo (fechou no Pro) e o mês atual quase lá: assim o painel mostra quantos faltam.
+  const d = new Date((agora - 10800) * 1000)
+  const [passado, atual] = [-1, 0].map(m => Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + m, 1, 3) / 1000)
+  const espalhar = (linhas: Linha[], de: number, ate: number) => linhas.forEach((l, i) => registrar(l, Math.floor(de + ((i + 1) * (ate - de)) / (linhas.length + 1))))
+  espalhar(HISTORICO, passado, atual)
+  espalhar(HISTORICO.slice(0, 10).map(([m, ...resto]): Linha => [(m + 2) % 7, ...resto]), atual, agora)
   // Um pedido aberto para cada prestador, para a lista não começar vazia.
   chamado.run(quem[2], 'Rua Nova, 150', CENTRO.lat + 0.004, CENTRO.lng + 0.006, 'Luz da injeção acendeu e o carro engasga', 'HB20 2017 branco', null, 'buscando_mecanico', null, null, null, null, agora, null, null)
   chamado.run(quem[5], 'Av. da Estação, 900', CENTRO.lat - 0.018, CENTRO.lng + 0.004, 'Roda travada depois de bater na guia', 'Civic 2016 cinza', 'Oficina escolhida pelo motorista', 'buscando_guincho', null, null, null, null, agora, agora, null)
+  db.prepare('UPDATE chamados SET destino_km = 10 WHERE motorista_id = ? AND situacao = ?').run(quem[5], 'buscando_guincho')
+  db.prepare("UPDATE chamados SET categoria = 'motor' WHERE motorista_id = ? AND situacao = 'buscando_mecanico'").run(quem[2])
 }

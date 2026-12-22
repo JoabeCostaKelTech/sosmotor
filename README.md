@@ -25,3 +25,9 @@ npm run dev
 
 SMS e pagamento. Com `NODE_ENV=production`, os dois são recusados até haver um provedor, e os acessos de demonstração não existem.
 Regras de cobrança ficam em `shared/regras.ts`; o centro do bairro, em `server/db.ts`.
+
+## Vercel
+
+`vercel.json` já configura tudo: basta importar o repositório. Lá a API roda como função, sempre em modo demo
+(`DEMO=1`): os acessos fictícios ficam abertos, inclusive o da equipe interna, e o banco fica na memória, então
+volta ao começo quando a função dorme. Não use com dados de clientes.
